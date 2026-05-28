@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pomodoro Flow Optimizer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; transition: background-color 0.5s ease; }
+        .glass { background: rgba(255, 255, 255, 0.05); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .active-session { border-left: 4px solid #06b6d4; background: rgba(6, 182, 212, 0.1); }
+        input::-webkit-outer-spin-button, input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+        .scroll-custom::-webkit-scrollbar { width: 6px; }
+        .scroll-custom::-webkit-scrollbar-track { background: transparent; }
+        .scroll-custom::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+        .nav-btn.active { background: rgba(6, 182, 212, 0.2); color: #22d3ee; border-color: rgba(6, 182, 212, 0.5); }
+        
+        .calendar-grid {
+            display: grid;
+            grid-template-columns: repeat(7, 1fr);
+            gap: 4px;
+        }
+        .calendar-day {
+            aspect-ratio: 1 / 1;
+            border-radius: 4px;
+            font-size: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        .day-tooltip {
+            visibility: hidden;
+            position: absolute;
+            bottom: 110%;
+            background: #1e293b;
+            color: white;
+            padding: 4px 8px;
+            border-radius: 4px;
+            white-space: nowrap;
+            z-index: 20;
+            font-size: 10px;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .calendar-day:hover .day-tooltip { visibility: visible; }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-200 min-h-screen">
+
+    <nav class="sticky top-0 z-50 glass border-b border-white/5 px-6 py-4 mb-8">
+        <div class="max-w-5xl mx-auto flex justify-between items-center">
+            <h1 class="text-2xl font-bold bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent">PomodoroFlow</h1>
+            <div class="flex gap-2">
+                <button onclick="switchView('timer')" id="nav-timer" class="nav-btn active px-4 py-2 rounded-lg text-sm font-semibold transition-all">Timer</button>
+                <button onclick="switchView('subjects')" id="nav-subjects" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all">Ranking</button>
+                <button onclick="switchView('analytics')" id="nav-analytics" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all">Analytics</button>
+            </div>
+        </div>
+    </nav>
+
+    <div id="app" class="max-w-5xl mx-auto px-4 pb-12">
+        
+        <!-- TIMER VIEW -->
+        <div id="view-timer" class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <aside class="space-y-6 lg:col-span-1">
+                <section class="glass rounded-2xl p-6 space-y-4">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400">Schedule Engine</h3>
+                    <div class="space-y-2">
+                        <label class="text-xs text-slate-500">Max Time (Rank 1)</label>
+                        <div class="flex items-center gap-2">
+                            <input id="global-max-time" type="number" value="200" class="bg-slate-900 border border-slate-800 rounded-xl px-4 py-3 w-full focus:outline-none focus:border-cyan-500 text-xl font-bold">
+                            <span class="text-slate-500 font-medium">min</span>
+                        </div>
+                    </div>
+                    <button id="generate-schedule-btn" class="w-full py-4 bg-cyan-600 hover:bg-cyan-500 text-white rounded-xl font-bold shadow-lg transition-all active:scale-95">Generate Sequence</button>
+                    <p class="text-[10px] text-slate-500 text-center italic">Sequence follows subject ranks automatically.</p>
+                </section>
+                <section class="glass rounded-2xl p-6">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-4">Focus Stats</h3>
+                    <div id="quick-stats" class="text-xs space-y-2">
+                        <div class="flex justify-between"><span>30 Day Focus</span><span id="focus-30" class="text-cyan-400 font-bold">0m</span></div>
+                    </div>
+                </section>
+            </aside>
+            <main class="lg:col-span-2 space-y-6">
+                <section class="glass rounded-[2rem] p-12 flex flex-col items-center justify-center relative overflow-hidden min-h-[400px]">
+                    <div id="status-glow" class="absolute inset-0 opacity-20 pointer-events-none blur-3xl transition-all duration-1000"></div>
+                    <div class="relative z-10 text-center w-full">
+                        <div id="display-label" class="text-xs font-black uppercase tracking-[0.4em] text-cyan-500 mb-2">READY</div>
+                        <h2 id="display-subject" class="text-3xl font-bold text-white mb-8">Start Your Flow</h2>
+                        <div id="clock" class="text-[100px] md:text-[130px] leading-none font-bold tabular-nums tracking-tighter mb-10 text-white">00:00</div>
+                        <div class="flex flex-wrap gap-4 justify-center">
+                            <button id="start-btn" class="bg-white text-slate-900 px-12 py-5 rounded-2xl font-black text-lg hover:scale-105 active:scale-95 transition-all">START</button>
+                            <button id="skip-break-btn" class="hidden bg-slate-800 text-white px-8 py-5 rounded-2xl font-bold transition-all border border-slate-700">SKIP BREAK</button>
+                        </div>
+                    </div>
+                </section>
+                <section class="glass rounded-[2rem] p-8">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-6">Today's Automated Plan</h3>
+                    <div class="flex justify-between items-center mb-4">
+                        <span id="total-day-time" class="text-xs font-mono text-cyan-500">Total Flow: 0m</span>
+                    </div>
+                    <div id="schedule-timeline" class="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[380px] overflow-y-auto pr-2 scroll-custom"></div>
+                </section>
+            </main>
+        </div>
+
+        <!-- SUBJECTS VIEW -->
+        <div id="view-subjects" class="hidden max-w-2xl mx-auto space-y-6">
+            <section class="glass rounded-2xl p-8">
+                <h2 class="text-xl font-bold mb-2">Subject Ranking</h2>
+                <p class="text-sm text-slate-500 mb-6">Study 1 starts at Max Time. Each subsequent rank reduces time by 20m.</p>
+                <div class="flex gap-2 mb-6">
+                    <input id="new-subject-name" type="text" placeholder="Subject Name..." class="bg-slate-900 border border-slate-800 rounded-xl px-4 py-2 flex-grow focus:outline-none focus:border-cyan-500">
+                    <button onclick="addNewSubject()" class="bg-cyan-600 px-6 py-2 rounded-xl font-bold">Add</button>
+                </div>
+                <div id="rank-list" class="space-y-3"></div>
+            </section>
+        </div>
+
+        <!-- ANALYTICS VIEW -->
+        <div id="view-analytics" class="hidden space-y-8">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="glass p-6 rounded-2xl text-center">
+                    <div class="text-xs text-slate-500 uppercase mb-1">Last 30 Days</div>
+                    <div id="ana-total-mins" class="text-3xl font-black text-cyan-400">0m</div>
+                </div>
+                <div id="top-subject-card" class="glass p-6 rounded-2xl text-center">
+                    <div class="text-xs text-slate-500 uppercase mb-1">Top Subject</div>
+                    <div id="ana-top" class="text-3xl font-black text-white">None</div>
+                </div>
+                <div class="glass p-6 rounded-2xl text-center">
+                    <div class="text-xs text-slate-500 uppercase mb-1">Active Streak</div>
+                    <div id="ana-streak" class="text-3xl font-black text-blue-400">0d</div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <section class="glass rounded-2xl p-8">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-6">Study Calendar (30 Days)</h3>
+                    <div class="flex justify-between mb-4 text-[10px] uppercase tracking-tighter text-slate-500">
+                        <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+                    </div>
+                    <div id="ana-calendar-grid" class="calendar-grid"></div>
+                    <div class="mt-6 flex items-center justify-end gap-2 text-[10px] text-slate-500 uppercase">
+                        <span>Less</span>
+                        <div class="w-3 h-3 rounded-[2px] bg-white/5"></div>
+                        <div class="w-3 h-3 rounded-[2px] bg-cyan-900"></div>
+                        <div class="w-3 h-3 rounded-[2px] bg-cyan-600"></div>
+                        <div class="w-3 h-3 rounded-[2px] bg-cyan-400"></div>
+                        <span>More</span>
+                    </div>
+                </section>
+                
+                <section class="glass rounded-2xl p-8">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-6">Weekly Trends</h3>
+                    <div id="ana-weekly-list" class="space-y-4"></div>
+                </section>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+                <section class="glass rounded-2xl p-8">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-6">Subject Distribution</h3>
+                    <div id="ana-chart" class="space-y-4"></div>
+                </section>
+                <section class="glass rounded-2xl p-8">
+                    <h3 class="text-sm font-semibold uppercase tracking-wider text-slate-400 mb-6">Recent Sessions</h3>
+                    <div id="history-full" class="space-y-2 max-h-[250px] overflow-y-auto scroll-custom pr-2"></div>
+                </section>
+            </div>
+        </div>
+
+    </div>
+
+    <audio id="notif-sound" src="https://assets.mixkit.co/active_storage/sfx/2869/2869-preview.mp3"></audio>
+
+    <script>
+        let state = {
+            subjects: JSON.parse(localStorage.getItem('pf_subjects_v3')) || [
+                { id: 1, name: 'Mathematics', rank: 1 },
+                { id: 2, name: 'Physics', rank: 2 },
+                { id: 3, name: 'Chemistry', rank: 3 }
+            ],
+            history: JSON.parse(localStorage.getItem('pf_history_v3')) || [],
+            maxStartTime: parseInt(localStorage.getItem('pf_max_time_v3')) || 200,
+            currentSchedule: JSON.parse(localStorage.getItem('pf_schedule_v3')) || [],
+            currentIndex: parseInt(localStorage.getItem('pf_index_v3')) ?? -1,
+            timeLeft: parseInt(localStorage.getItem('pf_timeLeft_v3')) || 0,
+            isRunning: false,
+            timerId: null,
+            waitingForInput: false
+        };
+
+        const TIMER_PRESETS = [40, 35, 30];
+        const ABSOLUTE_MIN = 30;
+
+        function switchView(view) {
+            ['timer', 'subjects', 'analytics'].forEach(v => {
+                const el = document.getElementById(`view-${v}`);
+                const nav = document.getElementById(`nav-${v}`);
+                if (el) el.classList.add('hidden');
+                if (nav) nav.classList.remove('active');
+            });
+            const activeView = document.getElementById(`view-${view}`);
+            const activeNav = document.getElementById(`nav-${view}`);
+            if (activeView) activeView.classList.remove('hidden');
+            if (activeNav) activeNav.classList.add('active');
+            
+            if(view === 'analytics') renderAnalytics();
+            if(view === 'subjects') renderRankingList();
+        }
+
+        function renderRankingList() {
+            const list = document.getElementById('rank-list');
+            if (!list) return;
+            list.innerHTML = '';
+            const sorted = [...state.subjects].sort((a, b) => a.rank - b.rank);
+            
+            sorted.forEach((sub, i) => {
+                const div = document.createElement('div');
+                div.className = 'flex gap-4 items-center glass p-4 rounded-xl border border-white/5';
+                div.innerHTML = `
+                    <div class="bg-cyan-500/20 text-cyan-400 w-10 h-10 rounded-lg flex items-center justify-center font-bold">#${sub.rank}</div>
+                    <div class="flex-grow font-semibold">${sub.name}</div>
+                    <div class="flex gap-1">
+                        <button onclick="changeRank(${sub.id}, -1)" class="p-2 hover:text-cyan-400 transition-colors">↑</button>
+                        <button onclick="changeRank(${sub.id}, 1)" class="p-2 hover:text-cyan-400 transition-colors">↓</button>
+                        <button onclick="deleteSubject(${sub.id})" class="p-2 hover:text-red-500 transition-colors ml-2">×</button>
+                    </div>
+                `;
+                list.appendChild(div);
+            });
+        }
+
+        function changeRank(id, dir) {
+            const index = state.subjects.findIndex(s => s.id === id);
+            if (index === -1) return;
+            const currentRank = state.subjects[index].rank;
+            const targetRank = currentRank + dir;
+            if (targetRank < 1 || targetRank > state.subjects.length) return;
+            const otherIndex = state.subjects.findIndex(s => s.rank === targetRank);
+            if (otherIndex !== -1) {
+                state.subjects[index].rank = targetRank;
+                state.subjects[otherIndex].rank = currentRank;
+            }
+            saveState();
+            renderRankingList();
+        }
+
+        function addNewSubject() {
+            const input = document.getElementById('new-subject-name');
+            if (!input || !input.value.trim()) return;
+            const newId = Date.now();
+            state.subjects.push({
+                id: newId,
+                name: input.value.trim(),
+                rank: state.subjects.length + 1
+            });
+            input.value = '';
+            saveState();
+            renderRankingList();
+        }
+
+        function deleteSubject(id) {
+            const subject = state.subjects.find(s => s.id === id);
+            if (!subject) return;
+            const deletedRank = subject.rank;
+            state.subjects = state.subjects.filter(s => s.id !== id);
+            state.subjects.forEach(s => {
+                if (s.rank > deletedRank) s.rank--;
+            });
+            saveState();
+            renderRankingList();
+        }
+
+        function generateAutomatedSchedule() {
+            let fullSchedule = [];
+            let totalMins = 0;
+            const sorted = [...state.subjects].sort((a, b) => a.rank - b.rank);
+
+            sorted.forEach((sub, idx) => {
+                const subjectTotal = state.maxStartTime - (idx * 20);
+                if (subjectTotal < ABSOLUTE_MIN) return;
+
+                const blocks = calculateStrictBlocks(subjectTotal);
+                blocks.forEach((blockSize) => {
+                    fullSchedule.push({ type: 'study', duration: blockSize * 60, label: `Study ${sub.name}`, subName: sub.name, rawMinutes: blockSize });
+                    totalMins += blockSize;
+                    const breakSize = Math.ceil(blockSize / 6);
+                    fullSchedule.push({ type: 'break', duration: breakSize * 60, label: `${breakSize} min Break`, rawMinutes: breakSize });
+                    totalMins += breakSize;
+                });
+            });
+
+            state.currentSchedule = fullSchedule;
+            state.currentIndex = 0;
+            state.timeLeft = state.currentSchedule[0].duration;
+            state.waitingForInput = false;
+            
+            saveState();
+            renderTimeline();
+            updateDisplay();
+        }
+
+        function calculateStrictBlocks(totalMins) {
+            let result = [];
+            let remaining = totalMins;
+            while (remaining >= ABSOLUTE_MIN) {
+                let chosenSize = 0;
+                for (let size of TIMER_PRESETS) {
+                    if (remaining >= size) {
+                        let remainder = remaining - size;
+                        if (remainder === 0 || remainder >= ABSOLUTE_MIN) {
+                            chosenSize = size;
+                            break;
+                        }
+                    }
+                }
+                if (chosenSize === 0) chosenSize = remaining > 40 ? 40 : remaining;
+                result.push(chosenSize);
+                remaining -= chosenSize;
+            }
+            return result;
+        }
+
+        function renderTimeline() {
+            const container = document.getElementById('schedule-timeline');
+            if (!container) return;
+            container.innerHTML = state.currentSchedule.map((item, i) => `
+                <div class="p-3 rounded-xl border transition-all ${i === state.currentIndex ? 'active-session border-cyan-500/50' : 'border-white/5 bg-white/5 opacity-60'} flex justify-between items-center">
+                    <div class="flex flex-col">
+                        <span class="text-[10px] font-black uppercase ${item.type === 'break' ? 'text-emerald-500' : 'text-cyan-500'}">${item.type}</span>
+                        <span class="text-sm font-semibold truncate max-w-[140px] ${i === state.currentIndex ? 'text-white' : 'text-slate-400'}">${item.label}</span>
+                    </div>
+                    <span class="font-mono text-xs font-bold text-slate-500">${item.rawMinutes}m</span>
+                </div>
+            `).join('');
+            
+            const totalMins = state.currentSchedule.reduce((a, b) => a + b.rawMinutes, 0);
+            const totalEl = document.getElementById('total-day-time');
+            if (totalEl) totalEl.textContent = `Total Flow: ${totalMins}m`;
+        }
+
+        function renderAnalytics() {
+            const now = new Date();
+            const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+            const recent = state.history.filter(h => (now.getTime() - h.t) <= thirtyDaysMs);
+            
+            const totalMins = recent.reduce((a, b) => a + b.m, 0);
+            document.getElementById('ana-total-mins').textContent = totalMins + 'm';
+            document.getElementById('focus-30').textContent = totalMins + 'm';
+
+            const subMap = {};
+            recent.forEach(h => { subMap[h.sName] = (subMap[h.sName] || 0) + h.m; });
+            const sortedSubs = Object.entries(subMap).sort((a, b) => b[1] - a[1]);
+            document.getElementById('ana-top').textContent = sortedSubs[0]?.[0] || 'None';
+
+            const calendarGrid = document.getElementById('ana-calendar-grid');
+            if (calendarGrid) {
+                calendarGrid.innerHTML = '';
+                const startOfHistory = new Date();
+                startOfHistory.setDate(startOfHistory.getDate() - 29);
+                const paddingNeeded = new Date(startOfHistory).getDay();
+                for (let p = 0; p < paddingNeeded; p++) calendarGrid.appendChild(document.createElement('div'));
+
+                for (let i = 0; i < 30; i++) {
+                    const d = new Date(startOfHistory);
+                    d.setDate(d.getDate() + i);
+                    const dStr = d.toDateString();
+                    const dayMins = recent.filter(h => new Date(h.t).toDateString() === dStr).reduce((a, b) => a + b.m, 0);
+                    const dayCell = document.createElement('div');
+                    dayCell.className = 'calendar-day';
+                    let bgColor = 'bg-white/5';
+                    if (dayMins > 0) bgColor = 'bg-cyan-900';
+                    if (dayMins > 60) bgColor = 'bg-cyan-700';
+                    if (dayMins > 120) bgColor = 'bg-cyan-500';
+                    if (dayMins > 240) bgColor = 'bg-cyan-400';
+                    dayCell.classList.add(bgColor);
+                    dayCell.innerHTML = `
+                        <span class="${dayMins > 120 ? 'text-slate-900' : 'text-slate-500'} font-bold">${d.getDate()}</span>
+                        <div class="day-tooltip">${d.toLocaleDateString(undefined, {month:'short', day:'numeric'})}: ${dayMins} min</div>
+                    `;
+                    calendarGrid.appendChild(dayCell);
+                }
+            }
+
+            const weeklyData = [0, 0, 0, 0];
+            recent.forEach(h => {
+                const diffDays = Math.floor((now.getTime() - h.t) / (24 * 60 * 60 * 1000));
+                const weekIdx = Math.floor(diffDays / 7);
+                if (weekIdx < 4) weeklyData[weekIdx] += h.m;
+            });
+            const weeklyList = document.getElementById('ana-weekly-list');
+            if (weeklyList) {
+                weeklyList.innerHTML = weeklyData.map((mins, i) => `
+                    <div class="space-y-1">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-500">${i === 0 ? 'This Week' : 'Week ' + (i+1) + ' Ago'}</span>
+                            <span class="font-bold text-cyan-400">${mins}m</span>
+                        </div>
+                        <div class="h-2 bg-white/5 rounded-full overflow-hidden">
+                            <div class="h-full bg-cyan-600 transition-all duration-700" style="width: ${Math.min((mins/500)*100, 100)}%"></div>
+                        </div>
+                    </div>
+                `).join('');
+            }
+
+            const chart = document.getElementById('ana-chart');
+            if (chart) {
+                chart.innerHTML = sortedSubs.map(([name, mins]) => `
+                    <div class="flex justify-between items-center text-xs p-3 glass rounded-xl">
+                        <span class="font-bold">${name}</span>
+                        <span class="text-cyan-400 font-mono">${mins}m</span>
+                    </div>
+                `).join('');
+            }
+
+            const datesStudy = [...new Set(recent.map(h => new Date(h.t).toDateString()))].length;
+            document.getElementById('ana-streak').textContent = datesStudy + 'd';
+
+            const histEl = document.getElementById('history-full');
+            if (histEl) {
+                histEl.innerHTML = state.history.slice(0, 15).map(h => `
+                    <div class="flex justify-between items-center p-2 rounded-lg bg-white/5 text-[10px]">
+                        <span class="text-slate-500">${new Date(h.t).toLocaleDateString()}</span>
+                        <span class="font-bold">${h.sName}</span>
+                        <span class="text-cyan-400">${h.m}m</span>
+                    </div>
+                `).join('');
+            }
+        }
+
+        function updateDisplay() {
+            const m = Math.floor(state.timeLeft / 60);
+            const s = state.timeLeft % 60;
+            const clock = document.getElementById('clock');
+            if (clock) clock.textContent = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+            
+            if (state.currentIndex >= 0 && state.currentIndex < state.currentSchedule.length) {
+                const curr = state.currentSchedule[state.currentIndex];
+                const subEl = document.getElementById('display-subject');
+                const labEl = document.getElementById('display-label');
+                const glow = document.getElementById('status-glow');
+                const skip = document.getElementById('skip-break-btn');
+                const startBtn = document.getElementById('start-btn');
+
+                if (subEl) subEl.textContent = curr.label;
+                if (labEl) {
+                    labEl.textContent = curr.type === 'study' ? 'TIME TO FOCUS' : 'REST';
+                    labEl.style.color = curr.type === 'study' ? '#22d3ee' : '#10b981';
+                }
+                if (glow) glow.style.background = curr.type === 'study' ? 'radial-gradient(circle, #06b6d4 0%, transparent 70%)' : 'radial-gradient(circle, #10b981 0%, transparent 70%)';
+                if (skip) skip.classList.toggle('hidden', curr.type !== 'break');
+                
+                if (state.waitingForInput && startBtn) {
+                    startBtn.textContent = "START " + curr.type.toUpperCase();
+                } else if (!state.isRunning && startBtn) {
+                    startBtn.textContent = state.timeLeft === curr.duration ? "START" : "RESUME";
+                }
+            } else {
+                const startBtn = document.getElementById('start-btn');
+                if (startBtn) startBtn.textContent = "START SESSION";
+            }
+        }
+
+        function handleEnd() {
+            clearInterval(state.timerId);
+            state.isRunning = false;
+            const sound = document.getElementById('notif-sound');
+            if (sound) sound.play();
+            
+            const finished = state.currentSchedule[state.currentIndex];
+            if (finished && finished.type === 'study') {
+                state.history.unshift({ t: Date.now(), sName: finished.subName, m: finished.rawMinutes });
+            }
+            state.currentIndex++;
+            
+            if (state.currentIndex < state.currentSchedule.length) {
+                state.timeLeft = state.currentSchedule[state.currentIndex].duration;
+                state.waitingForInput = true;
+            } else {
+                state.currentIndex = -1;
+                state.timeLeft = 0;
+            }
+            
+            saveState();
+            renderTimeline();
+            updateDisplay();
+            renderAnalytics();
+        }
+
+        function startTimer() {
+            state.isRunning = true;
+            state.waitingForInput = false;
+            const startBtn = document.getElementById('start-btn');
+            if (startBtn) startBtn.textContent = "PAUSE";
+            state.timerId = setInterval(() => {
+                state.timeLeft--;
+                localStorage.setItem('pf_timeLeft_v3', state.timeLeft);
+                if (state.timeLeft <= 0) handleEnd();
+                updateDisplay();
+            }, 1000);
+        }
+
+        function pauseTimer() {
+            state.isRunning = false;
+            const startBtn = document.getElementById('start-btn');
+            if (startBtn) startBtn.textContent = "RESUME";
+            clearInterval(state.timerId);
+        }
+
+        function saveState() {
+            localStorage.setItem('pf_subjects_v3', JSON.stringify(state.subjects));
+            localStorage.setItem('pf_history_v3', JSON.stringify(state.history));
+            localStorage.setItem('pf_max_time_v3', state.maxStartTime);
+            localStorage.setItem('pf_schedule_v3', JSON.stringify(state.currentSchedule));
+            localStorage.setItem('pf_index_v3', state.currentIndex);
+            localStorage.setItem('pf_timeLeft_v3', state.timeLeft);
+        }
+
+        window.onload = function() {
+            document.getElementById('generate-schedule-btn').onclick = generateAutomatedSchedule;
+            document.getElementById('start-btn').onclick = () => {
+                if (state.isRunning) { pauseTimer(); } 
+                else {
+                    if (state.currentIndex === -1) { 
+                        if (state.currentSchedule.length > 0) {
+                            state.currentIndex = 0; 
+                            state.timeLeft = state.currentSchedule[0].duration; 
+                        } else {
+                            generateAutomatedSchedule();
+                            return;
+                        }
+                    }
+                    startTimer();
+                }
+            };
+            document.getElementById('skip-break-btn').onclick = () => { 
+                if (state.currentSchedule[state.currentIndex]?.type === 'break') handleEnd(); 
+            };
+
+            const maxTimeInput = document.getElementById('global-max-time');
+            if (maxTimeInput) {
+                maxTimeInput.value = state.maxStartTime;
+                maxTimeInput.onchange = (e) => {
+                    state.maxStartTime = parseInt(e.target.value) || 200;
+                    saveState();
+                };
+            }
+
+            if (state.currentSchedule.length > 0) renderTimeline();
+            updateDisplay();
+            renderAnalytics();
+        };
+    </script>
+</body>
+</html>
